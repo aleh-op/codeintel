@@ -69,7 +69,7 @@
     },
     {
       "demand": "nothing to seed: no derived literal has a bound argument",
-      "derived": 664197,
+      "derived": 694122,
       "digest": "7ecd4f10c8f65f7a04679ea2333ad4b2600031c0b6eaff7793d2883cb72b1be6",
       "id": "8",
       "rows": 1000,

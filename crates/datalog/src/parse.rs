@@ -325,6 +325,12 @@ impl Parser<'_> {
         self.at += 1; // `count`
         self.expect(&Kind::LBrace, "after `count`")?;
         let over = self.term()?;
+        if *self.peek() == Kind::Comma {
+            return self.err(
+                "`count` takes one term and groups by every variable bound outside it: \
+                 `q(K), C = count{ X : p(K, X) }` counts X per K",
+            );
+        }
         self.expect(&Kind::Colon, "between `count`'s term and its goal")?;
         self.depth += 1;
         let goal = self.body()?;
@@ -627,6 +633,12 @@ mod tests {
         assert!(program.query.is_some());
         let msg = message(&nested(MAX_NESTING + 1));
         assert!(msg.contains("nests more than 32"), "{msg}");
+    }
+
+    #[test]
+    fn count_over_two_terms_says_what_to_write() {
+        let msg = message("r(N) :- N = count{ X, Y : e(X, Y) }.");
+        assert!(msg.contains("takes one term"), "{msg}");
     }
 
     #[test]

@@ -21,7 +21,7 @@
 % itself (`visibility`); whether that makes it visible outside the crate is a
 % question about its ancestors, which is a join and not a token.
 
-%% exported(S)  visible outside its crate: public, inherited via parent, or name_export.
+%% exported(S)  visible outside its crate.
 exported(S) :- visibility(S, "public").
 
 % An enum variant, a trait item and a trait-impl method have nowhere to write
@@ -190,7 +190,7 @@ local_def(F, N) :- def(S, F, _, N).
 % k definitions was counted k times. `named` is a set, so it runs once.
 %% named(Name)  some definition carries this name.
 named(N) :- def(_, _, _, N).
-%% ambiguous(Name)  names >1 definition, so name matching cannot pick.
+%% ambiguous(Name)  names >1 definition.
 ambiguous(N) :- named(N), C = count{ S : def(S, _, _, N) }, C > 1.
 
 % === the location bridge ===============================================
@@ -251,6 +251,21 @@ calls_at(From, S, F, L, Prov) :-
     def(From, _, FromKind, _), FromKind != "module",
     def(S, _, K, _), callable(K).
 
+% The second half: a value that holds a function. `exec: (cmd) => ...` on an
+% interface is a `field`, and `rpm.exec()` calls it (#159). Its Kind cannot say
+% so, but two facts at one position can: the compiler resolved the token to S,
+% and the grammar wrote it as a callee. `exact` only. By name, `x.len()` would
+% also call every field `len`.
+calls_at(From, S, F, L, "exact") :-
+    scip_ref(S, F, L, C, From, _), name_ref(_, F, L, C, _, "call"),
+    def(From, _, FromKind, _), FromKind != "module", holds_value(S).
+
+%% holds_value(S)  field | variable | constant.
+% Not an enum member. One is `inherited`: `Shape::Circle(1.0)` builds a value.
+holds_value(S) :- def(S, _, "field", _).
+holds_value(S) :- def(S, _, "variable", _).
+holds_value(S) :- def(S, _, "constant", _), visibility(S, V), V != "inherited".
+
 %% calls(From, S)  From calls S.
 calls(From, S) :- calls_at(From, S, _, _, _).
 %% calls_exact(From, S)  From calls S, SCIP only.
@@ -305,9 +320,13 @@ calls_exact(From, S) :- calls_at(From, S, _, _, "exact").
 % `From`) has no local trait method to name. `parent` of an impl method is
 % the TYPE, so one type implementing two traits with a same-named method
 % lists both; none here.
+% The other two clauses are the indexer's own member-level rows, where it writes
+% them: the only way a class field reaches the interface field it fills (#159).
 %% impl_of(M, TM)  M implements trait method TM, NAME-matched: seed impact_of(TM, C) too.
 impl_of(M, TM) :- def(M, _, "method", N), parent(M, Ty), implements(Ty, Tr, _),
                   def(TM, _, "method", N), parent(TM, Tr), M != TM.
+impl_of(M, TM) :- scip_impl(M, TM), def(M, _, "method", _), def(TM, _, _, _).
+impl_of(M, TM) :- scip_impl(M, TM), def(M, _, "field", _), def(TM, _, _, _).
 
 %% impact_of(Seed, Caller)  transitive callers. SEED THE 1st ARG. An impl misses callers via its trait: seed both.
 impact_of(Seed, C) :- calls(C, Seed).                     % who calls Seed

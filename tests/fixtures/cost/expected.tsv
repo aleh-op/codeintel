@@ -8,7 +8,7 @@ id	fixture	wire	status	rows	truncated	bytes
 2	rust	mcp-text	ok	1	false	214
 2	rust	mcp-json	ok	1	false	322
 3	rust	text	ok	1	false	41
-3	rust	json	ok	1	false	542
+3	rust	json	ok	1	false	558
 3	rust	mcp-text	ok	1	false	236
 3	rust	mcp-json	ok	1	false	351
 4	rust	text	ok	8	false	347
