@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use extract::lang::Indexer;
+use extract::lang::{BuildDir, Indexer};
 use facts::IndexerRun;
 
 /// Wall clock per program. The child is killed and the run reported after it.
@@ -119,15 +119,29 @@ pub fn run(
 
         std::fs::create_dir_all(&at).with_context(|| format!("creating {}", at.display()))?;
         record.log = log.display().to_string();
+        let from = root.join(&job.root);
+        let own = at.join(format!("{program}.build"));
+        let build = job
+            .indexer
+            .build
+            .filter(|build| leaves_a_trace(root, &from, build))
+            .map(|build| (build.env, own.as_path()));
+        if build.is_none() && own.is_dir() {
+            // The tree has its own build now, and the indexer uses that one.
+            drop(std::fs::remove_dir_all(&own));
+        }
+        let prefix = build.map_or_else(String::new, |(env, dir)| {
+            format!("{env}={} ", dir.display())
+        });
         eprintln!(
-            "codeintel: running {} {} {} (log: {})",
+            "codeintel: running {prefix}{} {} {} (log: {})",
             record.command,
             job.indexer.output,
             output.display(),
             log.display()
         );
         let started = Instant::now();
-        record.outcome = execute(&root.join(&job.root), &binary, &job.indexer, &output, &log);
+        record.outcome = execute(&from, &binary, &job.indexer, build, &output, &log);
         let secs = started.elapsed().as_secs_f64();
         if record.ok() {
             eprintln!("  {label}: ok in {secs:.1} s");
@@ -207,11 +221,54 @@ fn under(path: &str, dir: &str) -> bool {
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
+/// The indexer's build, run from `from`, would create a directory inside
+/// `root` that is not there now.
+///
+/// Asked per indexer root, of the tool that owns the answer: a member of a
+/// larger tree has its own build directory, and configuration can put it
+/// anywhere. A warm directory, one outside the tree, and a probe that gives no
+/// answer all leave the indexer alone.
+fn leaves_a_trace(root: &Path, from: &Path, build: &BuildDir) -> bool {
+    let Some(dir) = build_dir(from, build) else {
+        return false;
+    };
+    let Ok(root) = root.canonicalize() else {
+        return false;
+    };
+    // It does not exist, so what places it is the nearest ancestor that does.
+    !dir.is_dir()
+        && dir
+            .ancestors()
+            .find_map(|above| above.canonicalize().ok())
+            .is_some_and(|above| above.starts_with(&root))
+}
+
+/// What `build.probe`, run from `from`, says the build directory is.
+fn build_dir(from: &Path, build: &BuildDir) -> Option<PathBuf> {
+    let (program, args) = build.probe.split_first()?;
+    let out = Command::new(on_path(program)?)
+        .args(args)
+        .current_dir(from)
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())?;
+    let said: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    Some(from.join(said.get(build.key)?.as_str()?))
+}
+
 /// Run one indexer into a temporary file and rename it into place on success,
 /// so no reader ever ingests half an output. Returns the outcome.
-fn execute(root: &Path, binary: &Path, indexer: &Indexer, output: &Path, log: &Path) -> String {
+fn execute(
+    root: &Path,
+    binary: &Path,
+    indexer: &Indexer,
+    build: Option<(&str, &Path)>,
+    output: &Path,
+    log: &Path,
+) -> String {
     let tmp = output.with_extension(format!("scip.tmp-{}", std::process::id()));
-    let outcome = spawn_and_wait(root, binary, indexer, &tmp, log);
+    let outcome = spawn_and_wait(root, binary, indexer, build, &tmp, log);
     let outcome = match outcome {
         Ok(outcome) if outcome == "ok" => {
             if std::fs::metadata(&tmp).is_ok_and(|m| m.len() > 0) {
@@ -236,6 +293,7 @@ fn spawn_and_wait(
     root: &Path,
     binary: &Path,
     indexer: &Indexer,
+    build: Option<(&str, &Path)>,
     tmp: &Path,
     log: &Path,
 ) -> Result<String> {
@@ -246,6 +304,7 @@ fn spawn_and_wait(
         .arg(indexer.output)
         .arg(tmp)
         .current_dir(root)
+        .envs(build)
         .stdin(Stdio::null())
         .stdout(out)
         .stderr(err)

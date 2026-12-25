@@ -469,6 +469,87 @@ fn each_outermost_project_file_is_one_root() {
     assert_eq!(setup.calls().len(), 2);
 }
 
+/// A stub `cargo` that answers the build-directory probe with `dir`, and a
+/// stub `rust-analyzer` that builds where the environment says, else there.
+fn stub_build(setup: &Setup, dir: &str) {
+    setup.stub(0);
+    let path = setup.bin.path().join("rust-analyzer");
+    let script = std::fs::read_to_string(&path).expect("read stub");
+    let built = format!(
+        "out=\"${{CARGO_TARGET_DIR:-{dir}}}\"\nmkdir -p \"$out\" && touch \"$out/built\"\nexit 0"
+    );
+    std::fs::write(&path, script.replace("exit 0", &built)).expect("write stub");
+    let cargo = setup.bin.path().join("cargo");
+    std::fs::write(
+        &cargo,
+        format!("#!/bin/sh\nprintf '{{\"target_directory\":\"%s\"}}' \"{dir}\"\n"),
+    )
+    .expect("write cargo");
+    let chmod = Command::new("chmod").arg("+x").arg(&cargo).status();
+    assert!(chmod.expect("chmod runs").success());
+}
+
+/// #158: two cold Cargo fixtures of one name in a repository that is not
+/// Rust's, beside a `target/` that is nobody's build.
+#[test]
+fn a_cold_build_goes_to_the_store_and_leaves_the_tree_as_it_was() {
+    let setup = Setup::new(0);
+    nest(setup.tree.path(), &["x", "y"]);
+    std::fs::create_dir(setup.tree.path().join("target")).expect("mkdir");
+    std::fs::write(setup.tree.path().join("target/notes.txt"), "mine").expect("write");
+    stub_build(&setup, "$PWD/target");
+    let before = listing(setup.tree.path());
+    for args in [&["index", "."][..], &["index", ".", "--rebuild"]] {
+        let out = setup.run(args);
+        let err = stderr(&out);
+        assert!(out.status.success(), "{err}");
+        assert!(err.contains("running CARGO_TARGET_DIR="), "{err}");
+        assert_eq!(listing(setup.tree.path()), before);
+    }
+    // Apart: two roots never share a build directory.
+    for dir in ["x", "y"] {
+        let built = format!("scip/{dir}/rust-analyzer.build/built");
+        assert!(setup.store.path().join(&built).is_file(), "{built}");
+    }
+}
+
+#[test]
+fn a_warm_build_directory_is_used_where_it_is() {
+    let setup = Setup::new(0);
+    stub_build(&setup, "$PWD/target");
+    assert!(setup.run(&["index", "."]).status.success());
+    let own = setup.store.path().join("scip/rust-analyzer.build");
+    assert!(own.is_dir());
+
+    // The user built: that cache is the warm one, and the store's copy goes.
+    std::fs::create_dir(setup.tree.path().join("target")).expect("mkdir");
+    let out = setup.run(&["index", ".", "--rebuild"]);
+    assert!(
+        !stderr(&out).contains("CARGO_TARGET_DIR"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(setup.tree.path().join("target/built").is_file());
+    assert!(!own.exists());
+}
+
+#[test]
+fn a_build_directory_configured_outside_the_tree_is_left_alone() {
+    let setup = Setup::new(0);
+    let shared = tempfile::tempdir().expect("tempdir");
+    let dir = shared.path().join("cold");
+    stub_build(&setup, &dir.display().to_string());
+    let before = listing(setup.tree.path());
+    let out = setup.run(&["index", "."]);
+    assert!(
+        !stderr(&out).contains("CARGO_TARGET_DIR"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(dir.join("built").is_file());
+    assert_eq!(listing(setup.tree.path()), before);
+}
+
 /// The roots are `index`'s to declare when it ran the indexers.
 #[test]
 fn scip_root_without_an_input_is_refused() {

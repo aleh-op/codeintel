@@ -137,6 +137,7 @@ What is done with what is found is a surface question, not a storage one:
   scip/<program>.scip    SCIP output of an indexer `index` ran at the repository root
   scip/<root>/<program>.scip  the same, for an indexer root below it
   scip/[<root>/]<program>.log that run's stdout and stderr
+  scip/[<root>/]<program>.build/ its build, when the tree had none (02 § Acquisition)
 ```
 
 **`scip/` survives `--rebuild`'s discard**, like the lock. The indexers run
