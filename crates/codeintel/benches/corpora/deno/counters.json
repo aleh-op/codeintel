@@ -60,7 +60,7 @@
     },
     {
       "demand": "nothing to seed: no derived literal has a bound argument",
-      "derived": 546958,
+      "derived": 547366,
       "digest": "c40653990f9806dd4741f274d0bd2ba18ee2192d94e211c3a96cd897cfb1a056",
       "id": "7",
       "rows": 716,
@@ -69,7 +69,7 @@
     },
     {
       "demand": "nothing to seed: no derived literal has a bound argument",
-      "derived": 694122,
+      "derived": 694332,
       "digest": "7ecd4f10c8f65f7a04679ea2333ad4b2600031c0b6eaff7793d2883cb72b1be6",
       "id": "8",
       "rows": 1000,
@@ -78,7 +78,7 @@
     },
     {
       "demand": "nothing to seed: no derived literal has a bound argument",
-      "derived": 535786,
+      "derived": 536194,
       "digest": "0c57e328f465f237601871cff8c970455d20020bbc2f3f442b09d5cb86a7a4c2",
       "id": "9",
       "rows": 1000,

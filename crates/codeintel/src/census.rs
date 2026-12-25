@@ -475,6 +475,9 @@ impl fmt::Display for Report<'_> {
             // this report — the artifact a bug report is supposed to carry —
             // printed `ok` and mentioned nothing.
             let scip = crate::query::ScipState::of(manifest);
+            if let Some(note) = crate::query::unbound_note(&scip.unbound) {
+                writeln!(f, "scip unbound: {note}")?;
+            }
             let stale = &scip.stale;
             if !stale.is_empty() {
                 let named: Vec<&str> = stale.iter().map(String::as_str).take(5).collect();
@@ -557,6 +560,10 @@ impl Report<'_> {
             "size": input.size,
         })).collect::<Vec<_>>(),
         "scip_matched": manifest.scip_matched,
+        "scip_unbound": crate::query::ScipState::of(manifest)
+            .unbound
+            .into_iter()
+            .collect::<BTreeMap<_, _>>(),
         "indexers": manifest.indexers,
         "scip_collisions": manifest.scip_collisions,
         "anchor_rate": census.anchor_rate(),

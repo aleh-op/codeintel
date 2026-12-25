@@ -98,6 +98,8 @@ pub struct Report {
     /// one, over the whole store and not only this run: an unchanged file that
     /// does not parse is still partial.
     pub syntax_errors: Vec<(String, u32)>,
+    /// As [`crate::query::ScipState::unbound`], over the whole store.
+    pub scip_unbound: Vec<(String, u64)>,
     /// Files in a supported language that were not read, over the whole tree
     /// and not only this run: a file `index` skipped is still unread on the
     /// second `index`, and it is still where the answer might be.
@@ -290,6 +292,7 @@ pub fn refresh(store: &mut Store, plan: &Plan) -> Result<Report> {
         .into_iter()
         .map(|(path, line)| (path.to_string(), line))
         .collect();
+    report.scip_unbound = crate::query::ScipState::of(store.manifest()).unbound;
     report.elapsed_ms = started.elapsed().as_millis();
     Ok(report)
 }
@@ -544,6 +547,7 @@ fn tier_b_only(
                     // index can tell: never stale.
                     scip_hash: Some(String::new()),
                     syntax_error: None,
+                    unbound_imports: 0,
                 },
             )
             .with_context(|| format!("writing the segment for {path}"))?;
@@ -742,7 +746,7 @@ fn read_scip(root: &Path, plan: &Plan) -> Result<(Ingest, BTreeMap<String, Own>)
         own.insert(
             key(path),
             Own {
-                tool: one.tool,
+                tool: one.tool.clone(),
                 documents: (one.docs.len() + one.skipped.len()) as u64,
                 ambiguous: one.ambiguous as u64,
                 langs: one
@@ -755,10 +759,7 @@ fn read_scip(root: &Path, plan: &Plan) -> Result<(Ingest, BTreeMap<String, Own>)
                     .collect(),
             },
         );
-        merged.docs.extend(one.docs);
-        merged.symbols.extend(one.symbols);
-        merged.externs.extend(one.externs);
-        merged.skipped.extend(one.skipped);
+        merged.absorb(one);
     }
     merged.recount();
     Ok((merged, own))
@@ -933,6 +934,9 @@ fn extract(
     let mut entry = new_entry(candidate, &file.hash);
     entry.scip_hash = file.scip_hash;
     entry.syntax_error = extracted.syntax_error;
+    if file.scip_saw {
+        entry.unbound_imports = tier_b::unbound(&scip.ingest, &candidate.path, &extracted.imported);
+    }
     if !anchors.is_empty() || scip_counts.refs > 0 {
         entry.tiers.push("scip".to_string());
     }
@@ -953,6 +957,7 @@ fn new_entry(candidate: &Candidate, hash: &str) -> NewEntry {
         tiers: vec!["ts".to_string()],
         scip_hash: None,
         syntax_error: None,
+        unbound_imports: 0,
     }
 }
 

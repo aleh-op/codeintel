@@ -667,6 +667,9 @@ fn report_scip(report: &index::Report) {
              encoding and the line is not ASCII before the column"
         );
     }
+    if let Some(note) = query::unbound_note(&report.scip_unbound) {
+        eprintln!("  scip unbound: {note}");
+    }
     report_scip_coverage(report);
     if let Some(rate) = report.anchor_rate() {
         eprintln!(

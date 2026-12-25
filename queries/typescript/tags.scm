@@ -168,3 +168,22 @@
 ; A default import names a local binding, not the export, and is not here.
 
 (import_specifier name: (identifier) @name) @reference.import
+
+; --- values and keys ---------------------------------------------------------
+;
+; An identifier the grammar parses as an expression. `(primary_expression/..)`
+; is a supertype: it matches where the parser read an expression, so a
+; parameter, a declared name, an assignment target and a label are not here. A
+; callee is one too, and `call` wins there (lang.rs `NAME_ROLES`). `{ a }` is a
+; key and a read of `a`; the read is the use.
+;
+; A member read, `obj.a`, is neither: its name says nothing about whose `a`.
+
+(primary_expression/identifier) @name @reference.value
+(object (shorthand_property_identifier) @name @reference.value)
+
+; `{ a: 1 }` and `{ a() {} }`. A key written as a string, a number or a computed
+; expression has no identifier token.
+
+(object (pair key: (property_identifier) @name) @reference.key)
+(object (method_definition name: (property_identifier) @name) @reference.key)

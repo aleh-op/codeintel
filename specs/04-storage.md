@@ -305,6 +305,10 @@ deliberately deferred.
 }
 ```
 
+**`unbound_imports` counts the imported names the SCIP inputs could not
+resolve** in that file, and is omitted at zero
+([02-extraction.md](02-extraction.md) § Unbound imports).
+
 **`syntax_error` is the line of the first parse error, and its absence means the
 file parsed whole.** It is the 1-based line of the first `ERROR` or `MISSING`
 node tree-sitter produced ([02-extraction.md](02-extraction.md) § A file that

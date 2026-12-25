@@ -114,6 +114,9 @@ fn document(answer: &Answer, raw: bool, full: bool) -> serde_json::Value {
             if answer.scip_uncovered > 0 {
                 stats.insert("scip_uncovered".into(), answer.scip_uncovered.into());
             }
+            if answer.scip_unbound > 0 {
+                stats.insert("scip_unbound".into(), answer.scip_unbound.into());
+            }
             serde_json::Value::Object(stats)
         },
     );

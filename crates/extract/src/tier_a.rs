@@ -58,6 +58,9 @@ pub struct Extracted {
     /// The 1-based line of the first parse error, absent when the file parsed
     /// whole (`specs/02-extraction.md` § A file that does not parse is partial).
     pub syntax_error: Option<u32>,
+    /// Where each `import` name sits, as `(line, col)`, for
+    /// [`crate::tier_b::unbound`].
+    pub imported: Vec<(u32, u32)>,
 }
 
 /// The 1-based line of the first `ERROR` or `MISSING` node under `root` in
@@ -496,6 +499,11 @@ impl Extractor {
             defs,
             anchored: anchored_syms.len(),
             syntax_error: first_syntax_error(root),
+            imported: occurrences
+                .iter()
+                .filter(|o| o.role == "import")
+                .map(|o| (o.line, o.col))
+                .collect(),
         })
     }
 
@@ -600,7 +608,8 @@ impl Extractor {
         }
         // A definition's own identifier declares the name, it does not use
         // it: `struct Store` is no reference to `Store`. And a node two
-        // patterns both capture is one occurrence. Both are by position, so
+        // patterns both capture is one occurrence, of the role listed first in
+        // `NAME_ROLES`. Both are by position, so
         // neither depends on which language's patterns overlapped
         // (`specs/02-extraction.md` § Emission).
         let declared: BTreeSet<(u32, u32)> = items
@@ -608,6 +617,7 @@ impl Extractor {
             .filter(|i| i.is_def)
             .map(|i| i.name_at)
             .collect();
+        occurrences.sort_by_key(|o| (o.at, NAME_ROLES.iter().position(|r| *r == o.role)));
         let mut seen = BTreeSet::new();
         occurrences.retain(|o| {
             !declared.contains(&(o.line, o.col)) && seen.insert((o.at, o.name.clone()))

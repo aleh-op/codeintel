@@ -182,6 +182,10 @@ pub struct Answer {
     /// closure reaches a relation SCIP populates and some document matched
     /// (#132). Zero is omitted on the wire.
     pub scip_uncovered: usize,
+    /// Imported names the exact tier could not resolve, when the goal reads
+    /// it: uses of them are missing from the `exact` rows, whatever the status
+    /// (`specs/05-surface.md` § `query`).
+    pub scip_unbound: u64,
 }
 
 impl Answer {
@@ -213,6 +217,7 @@ impl Answer {
             evaluated: false,
             unread: 0,
             scip_uncovered: 0,
+            scip_unbound: 0,
         }
     }
 }
@@ -709,6 +714,7 @@ fn evaluate(
     // syntax-error and unread notes do: on every answer it rode ahead of the
     // hint that mattered and taught a caller to skip the slot.
     let uncovered = loaded.scip.uncovered_for(&result.stats.depends);
+    let unbound = loaded.scip.unbound_for(&result.stats.depends);
 
     // The answer for one set of kept rows. `byte_cut` is whether
     // `max_result_bytes` dropped any.
@@ -788,6 +794,11 @@ fn evaluate(
             if let Some(note) = uncovered_note(uncovered, loaded.manifest.files.len()) {
                 empty = compose(&empty, &note, ". also: ");
             }
+            if unbound > 0
+                && let Some(note) = unbound_note(&loaded.scip.unbound)
+            {
+                empty = compose(&empty, &note, ". also: ");
+            }
             hint = Some(match hint {
                 Some(condition) => compose(&condition, &empty, ". also: "),
                 None => empty,
@@ -814,6 +825,7 @@ fn evaluate(
             evaluated: true,
             unread: loaded.manifest.skipped.len(),
             scip_uncovered: uncovered.len(),
+            scip_unbound: unbound,
         }
     };
 
@@ -1156,6 +1168,7 @@ fn empty_hint(
             preceding(at, ". "),
             integer_hint(at, engine),
             property_read_hint(at, name, relations, engine)
+                + &undefined_name_hint(at, name, relations, engine)
         );
     }
     // A rule's path column is where a ripgrep or stack-trace path lands first:
@@ -1262,6 +1275,50 @@ fn string_constants(at: &EmptyAt, engine: &Engine) -> Vec<(usize, String)> {
         .collect()
 }
 
+/// A `def` on a name nothing defines, where tier A saw the name written.
+///
+/// An object literal's key, a local and an import from outside are all names
+/// with no `def`, so an empty `def` read as "not in this code" (#161). The
+/// roles say which it is, and `name_ref` has the sites.
+fn undefined_name_hint(
+    at: &EmptyAt,
+    relation: &str,
+    relations: &BTreeMap<&str, Relation>,
+    engine: &Engine,
+) -> String {
+    if relation != "def" {
+        return String::new();
+    }
+    let Some((_, bare)) = string_constants(at, engine)
+        .into_iter()
+        .find(|(i, _)| *i == 3)
+    else {
+        return String::new();
+    };
+    let named = |rel: &str, column: usize, role: Option<usize>| -> BTreeMap<&str, usize> {
+        let mut roles = BTreeMap::new();
+        for row in relations.get(rel).into_iter().flat_map(Relation::iter) {
+            let text = |i: usize| row.get(i).copied().and_then(|a| engine.resolve(a));
+            if text(column) == Some(bare.as_str()) {
+                *roles
+                    .entry(role.and_then(text).unwrap_or_default())
+                    .or_default() += 1;
+            }
+        }
+        roles
+    };
+    let roles = named("name_ref", 0, Some(5));
+    if roles.is_empty() || !named("def", 3, None).is_empty() {
+        return String::new();
+    }
+    let counts: Vec<String> = roles.iter().map(|(r, n)| format!("{n} {r}")).collect();
+    format!(
+        ". nothing defines `{bare}`, but it is written: {}. an object-literal key and a local \
+         are not `def`s. ask name_ref(\"{bare}\", F, Line, _, From, Role)",
+        counts.join(", ")
+    )
+}
+
 /// The int-vs-string trap, for a literal whose columns carry no type.
 ///
 /// `at(S, F, "42")` is a derived rule, so `column_hint` has no schema to say
@@ -1269,8 +1326,7 @@ fn string_constants(at: &EmptyAt, engine: &Engine) -> Vec<(usize, String)> {
 /// integer is a different atom from the integer and can never match it; that
 /// is the one case where naming the replacement is a statement about the atom
 /// space, not a guess about the code.
-/// Tier A's `name_ref` is calls, type positions and imports (every
-/// `@reference.<role>` in `queries/*/tags.scm`), so `name_ref` on a field's
+/// Tier A's `name_ref` has no member reads (`queries/*/tags.scm`), so `name_ref` on a field's
 /// name is empty wherever the field is only read, and that empty read as "no
 /// one reads it" (#145). Said only when the name is a `field` definition's, so
 /// the note never fires on a misspelling.
@@ -1299,7 +1355,7 @@ fn property_read_hint(
         return String::new();
     }
     format!(
-        ". `{bare}` is a field, and tier A's `name_ref` holds calls, types and imports — no \
+        ". `{bare}` is a field, and tier A's `name_ref` holds no \
          property reads (`obj.{bare}`) — so empty here is not \"no one reads it\". a SCIP \
          index resolves the reads as `scip_ref`"
     )
@@ -1494,6 +1550,9 @@ pub struct ScipState {
     /// document did. Empty when SCIP is absent or matched nothing: `no-scip`
     /// says that, whole (#132).
     pub uncovered: Vec<String>,
+    /// Imported names the inputs recorded and could not resolve, per SCIP
+    /// root, most first (`specs/02-extraction.md` § Unbound imports).
+    pub unbound: Vec<(String, u64)>,
     /// When nothing matched: the `--scip-root` candidates `index` computed,
     /// the inputs it read, and the root, so the hint can be the command
     /// (#142).
@@ -1557,6 +1616,7 @@ impl ScipState {
                 .collect()
         };
         Self {
+            unbound: unbound_by_root(manifest),
             absent: false,
             matched,
             uncovered,
@@ -1673,6 +1733,16 @@ impl ScipState {
         }
     }
 
+    /// How many imported names the exact tier could not resolve, for a goal
+    /// whose closure is `depends`.
+    fn unbound_for(&self, depends: &[String]) -> u64 {
+        if depends.iter().any(|d| scip_backed(d)) {
+            self.unbound.iter().map(|(_, n)| n).sum()
+        } else {
+            0
+        }
+    }
+
     /// The status this answer deserves, or `None` when SCIP has nothing to say
     /// about it.
     fn verdict(&self, depends: &[String]) -> Option<(Status, String)> {
@@ -1740,6 +1810,49 @@ fn uncovered_note(uncovered: &[String], files: usize) -> Option<String> {
              them: {}",
             uncovered.len(),
             name_list(uncovered)
+        )
+    })
+}
+
+/// `FileEntry::unbound_imports` summed under each SCIP input's root.
+fn unbound_by_root(manifest: &facts::Manifest) -> Vec<(String, u64)> {
+    let mut by_root: BTreeMap<&str, u64> = BTreeMap::new();
+    for (path, entry) in &manifest.files {
+        if entry.unbound_imports == 0 {
+            continue;
+        }
+        let root = manifest
+            .scip
+            .iter()
+            .map(|input| input.root.as_str())
+            .filter(|root| root.is_empty() || Path::new(path).starts_with(root))
+            .max_by_key(|root| root.len())
+            .unwrap_or_default();
+        *by_root.entry(root).or_default() += u64::from(entry.unbound_imports);
+    }
+    let mut out: Vec<(String, u64)> = by_root
+        .into_iter()
+        .map(|(root, n)| (if root.is_empty() { "." } else { root }.to_string(), n))
+        .collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out
+}
+
+/// What the exact tier is missing where an import did not resolve, or `None`
+/// when every one did. `index`, `status` and an empty answer all say this.
+#[must_use]
+pub fn unbound_note(unbound: &[(String, u64)]) -> Option<String> {
+    let total: u64 = unbound.iter().map(|(_, n)| n).sum();
+    let roots: Vec<String> = unbound
+        .iter()
+        .map(|(root, n)| format!("{root} ({n})"))
+        .collect();
+    (total > 0).then(|| {
+        format!(
+            "the indexer could not resolve {total} imported name(s), so their uses are at best \
+             `name` rows, never `exact`: {}. usually its dependencies are not installed; a \
+             workspace package read through its build output stays unresolved",
+            name_list(&roots)
         )
     })
 }
