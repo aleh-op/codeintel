@@ -149,8 +149,8 @@ alone gives you a good symbol map and a thin, unrepresentative call graph.
 So `codeintel index` builds both tiers. With no `--scip` and no `./index.scip`
 it runs the SCIP indexer of every language it found — `rust-analyzer`,
 `scip-go`, `scip-python`, `scip-typescript`, whichever are on `PATH` — writes
-the output into its own store, never the tree (the indexer's build may: `cargo
-check` writes `target/`), and ingests it in the same run.
+the output into its own store, never the tree, and ingests it in the same run. `rust-analyzer` runs `cargo
+check`: that uses your `target/` if there is one, and the store if there is not.
 It prints each command and its log before starting it, gives each 600 s, and
 re-runs only an indexer whose languages changed. An indexer runs your build
 (build scripts, proc macros, package loading); `--no-scip` runs none and indexes

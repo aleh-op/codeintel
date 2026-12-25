@@ -574,6 +574,8 @@ Rules that keep this from becoming a build system:
   indexer itself may run build code (`rust-analyzer` runs build scripts and
   proc macros; `scip-go` loads packages through the Go toolchain). That is the
   cost of the default, and `--no-scip` is the way out of it.
+  The one other program is a row's build probe (`cargo metadata`, below),
+  which reads configuration and which `rust-analyzer` runs anyway.
 - **The table is data.** Adding a language adds a row, not a code path. A `match`
   on the language's name in the runner is the thing this forbids.
 - **`codeintel` writes nothing into the tree.** Output goes to
@@ -582,13 +584,26 @@ Rules that keep this from becoming a build system:
   file is not passed: `scip-typescript --infer-tsconfig` writes a
   `tsconfig.json` into the root when there is none (measured 2026-10-26,
   0.5.2), so the row carries no such flag and needs `tsconfig.json` instead.
-  **The indexer's own build is another matter, and it is not redirected:**
-  `rust-analyzer scip` runs `cargo check`, which creates `target/` on a tree
-  that had none (measured 2026-10-26) — the build directory every cargo project
-  already ignores, and the one whose warm cache makes the second run cheap.
-  Pointing `CARGO_TARGET_DIR` into the store would keep the tree untouched at
-  the price of a cold, duplicate build per repository; that is the worse
-  trade.
+- **An indexer's own build leaves the tree as it was.** `rust-analyzer scip`
+  runs `cargo check`, which creates `target/` where there was none. In a Cargo
+  repository that directory is ignored; under a Cargo fixture in a repository
+  of another language nothing ignores it, and `git add -A` after `index`
+  commits a build (#158). So a row whose program builds says how to move that
+  build (`Indexer.build`: the environment variable, a read-only command that
+  prints the effective configuration, and the key to read), and before a run
+  `index` asks that command, **per indexer root**, where the build would go:
+  - inside the tree and not there yet: the build goes to
+    `<store>/scip/[<root>/]<program>.build`, and stays there, so the next run
+    is warm. The build was cold either way, so nothing is duplicated.
+  - already there: used as it is. That is the warm cache, and a second cold
+    build beside it is the worse trade. The store's copy, if any, is deleted.
+  - outside the tree (`build.target-dir`, `CARGO_TARGET_DIR`): used as it is.
+    It leaves nothing in the tree.
+  - no answer (no `cargo`, a manifest it refuses): the indexer runs as it is.
+
+  Per root and asked, because the directory that matters is the one that
+  workspace builds into: a `target/` at the top of the repository says nothing
+  about a fixture three levels down.
 - **"Needs" is checked, never read, and it picks the roots.** A program's
   indexer roots are the **outermost** directories holding its `needs` file
   among the paths the walk reached: a directory is a root when it holds the
@@ -768,7 +783,7 @@ its row, in the same commit.
 
 | Command | Class | Evidence |
 |---|---|---|
-| `rust-analyzer scip .` | executed | 1.98.1, 2026-10-26, `rust-analyzer scip . --output F` from the root of a copy of `tests/fixtures/rust`, and by `codeintel index` itself: exit 0, 11 of 11 documents matched, 25 s cold; `cargo check` creates `target/` in the tree. Also fd and tokio, 2026-10-20 (§ Acquisition) |
+| `rust-analyzer scip .` | executed | 1.98.1, 2026-10-26, `rust-analyzer scip . --output F` from the root of a copy of `tests/fixtures/rust`, and by `codeintel index` itself: exit 0, 11 of 11 documents matched, 25 s cold. 2026-12-25, with `CARGO_TARGET_DIR` set: nothing written into the tree, on a crate with a `Cargo.lock` and on one without. Its build probe, `cargo metadata --no-deps --offline --format-version 1`, cargo 1.98.1, same date: prints `target_directory` with `build.target-dir` applied, and writes nothing. Also fd and tokio, 2026-10-20 (§ Acquisition) |
 | `scip-go index` | executed | 0.2.7, 2026-10-26, `scip-go index -o F` with `go.mod` in the working directory: exit 0, 7 of 8 documents matched (the eighth is the generated test-main from the Go build cache, as in the committed fixture). With `go.mod` one level down it exits 0 too, warns `No go.mod file found`, writes a 172-byte index (2026-10-21, #109) — which is why `go.mod` picks the working directory |
 | `scip-python index . --project-version 0` | executed | 0.6.8, 2026-10-26, `scip-python index . --project-version 0 --output F` on a copy of `tests/fixtures/python` outside any git repository: exit 0, 8 of 8 documents, nothing written into the tree. Without `--project-version` it exits 1 there (§ Acquisition) |
 | `scip-typescript index` | executed | 0.5.2, 2026-10-26, `scip-typescript index --output F` on a copy of `tests/fixtures/typescript`, which has its own `tsconfig.json`: exit 0, 10 of 10 documents matched, nothing written into the tree. `--infer-tsconfig` on a tree with no `tsconfig.json` writes one into the root — the reason the row dropped it |

@@ -242,6 +242,21 @@ pub struct Indexer {
     /// A file that must exist at the root for the indexer to index the tree
     /// from there. Checked for existence, never read.
     pub needs: Option<&'static str>,
+    /// The build directory it leaves behind, when it runs a build of its own.
+    pub build: Option<BuildDir>,
+}
+
+/// Where an indexer's own build writes, and how to move it out of the tree
+/// (`specs/02-extraction.md` § Acquisition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BuildDir {
+    /// The environment variable that moves it.
+    pub env: &'static str,
+    /// A read-only command, program first, that prints the effective
+    /// configuration as a JSON object.
+    pub probe: &'static [&'static str],
+    /// The key of that object holding the build directory.
+    pub key: &'static str,
 }
 
 impl std::fmt::Display for Indexer {
@@ -304,6 +319,7 @@ pub const LANGS: &[Lang] = &[
             args: &["index"],
             output: "-o",
             needs: Some("go.mod"),
+            build: None,
         },
     },
     Lang {
@@ -341,6 +357,7 @@ pub const LANGS: &[Lang] = &[
             args: &["index", ".", "--project-version", "0"],
             output: "--output",
             needs: None,
+            build: None,
         },
     },
     Lang {
@@ -393,6 +410,18 @@ pub const LANGS: &[Lang] = &[
             args: &["scip", "."],
             output: "--output",
             needs: Some("Cargo.toml"),
+            build: Some(BuildDir {
+                env: "CARGO_TARGET_DIR",
+                probe: &[
+                    "cargo",
+                    "metadata",
+                    "--no-deps",
+                    "--offline",
+                    "--format-version",
+                    "1",
+                ],
+                key: "target_directory",
+            }),
         },
     },
     TYPESCRIPT,
@@ -470,6 +499,7 @@ const TYPESCRIPT: Lang = Lang {
         args: &["index"],
         output: "--output",
         needs: Some("tsconfig.json"),
+        build: None,
     },
 };
 
