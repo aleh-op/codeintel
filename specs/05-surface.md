@@ -393,12 +393,19 @@ too large, not UTF-8 or unreadable is a property of the tree that `index`,
 `status` and the hint all name, and one generated 3 MB file must not make every
 gate in a repository unanswerable.
 
-**Two counts say what the index could not see, without prose.** Both are in
-`stats`, both are omitted when zero, and neither changes the status:
+**Three counts say what the index could not see, without prose.** All are in
+`stats`, omitted when zero, and none changes the status:
 
 - **`stats.unread`** — files the walk found in a supported language and `index`
   refused: too large, not UTF-8, unreadable (#130). The hint names them on an
   empty answer.
+- **`stats.scip_unbound`** — when the closure reaches a relation only SCIP
+  populates, the number of imported names the indexer could not resolve
+  ([02-extraction.md](02-extraction.md) § Unbound imports, #160). Uses of them
+  are at best `name` rows. On an empty answer the hint names the SCIP roots and
+  their counts. `--expect-empty` does not fail on it: the name tier still sees
+  those files, and a workspace read through its build output would make every
+  gate unanswerable. A gate written on an `_exact` rule reads the count.
 - **`stats.scip_uncovered`** — when the goal's dependency closure reaches a
   relation only SCIP populates, the number of indexed files no SCIP document
   covered (#132). A SCIP index built from one crate of a workspace, or one
@@ -775,7 +782,7 @@ a worst-case census rather than a fixture tree** ([00-overview.md](00-overview.m
 § Surface budget, #42). `schema` embeds live per-kind and per-language counts,
 so a ceiling measured against the smallest possible index binds on nothing; the
 worst case is every relation, kind, role and shipped language at seven-digit
-counts, and it renders 5,970. If the assertion fires, the standard library is
+counts, and it renders 5,996. If the assertion fires, the standard library is
 too big — cut rules, not the catalogue.
 
 Two things pay for it, and only one is allowed to. Fixed-width padding is free
@@ -1285,6 +1292,12 @@ whose hint is `--rebuild` and would have an agent delete a healthy index.
   answer from a store with one broken file is noise. A `syntax-errors` status
   would let a consumer branch on it without reading prose; that is a new row in
   § Status taxonomy and an owner decision, not taken here.
+- **An empty `def` on a name nothing defines says where the name is written
+  (#161).** When the literal is `def` with a constant `Name`, no `def` row has
+  it and `name_ref` does, the hint counts those rows by role and gives the
+  `name_ref` query. An object literal's key, a local and a name imported from
+  outside are written and not defined, and an empty `def` read as "not in this
+  code". A name written nowhere gets no such line.
 - **The hint does not say "everything before it in the join matched" of the
   first literal (#140).** Nothing precedes it, and next to a relation total of
   0 the sentence read as the opposite of the diagnosis. The engine reports the

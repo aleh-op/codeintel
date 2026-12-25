@@ -426,6 +426,7 @@ mod tests {
             tiers: vec!["ts".to_string()],
             scip_hash: None,
             syntax_error: None,
+            unbound_imports: 0,
         }
     }
 

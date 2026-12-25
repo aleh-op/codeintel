@@ -53,6 +53,8 @@ pub const ROLES: &[&str] = &[
     // Tier A's syntax positions (`NAME_ROLES`); no indexer emits them.
     "call",
     "type",
+    "key",
+    "value",
     // `UnspecifiedSymbolRole`: the indexer left the bitset empty.
     "unknown",
 ];
@@ -60,7 +62,10 @@ pub const ROLES: &[&str] = &[
 /// The roles a `@reference.<role>` capture in `tags.scm` may name: where in
 /// the syntax tier A saw the identifier. Any other suffix is a defect in that
 /// `tags.scm`, reported, never emitted (`specs/02-extraction.md` § Emission).
-pub const NAME_ROLES: &[&str] = &["call", "type", "import"];
+///
+/// In precedence order: a callee is also an expression, and where two captures
+/// land on one identifier the earlier role is the one recorded.
+pub const NAME_ROLES: &[&str] = &["call", "type", "import", "key", "value"];
 
 /// Kinds that own methods: a `function` defined inside one becomes a `method`.
 ///

@@ -251,6 +251,18 @@ pub struct FileEntry {
     /// parse is partial).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub syntax_error: Option<u32>,
+    /// Imported names the SCIP inputs recorded and could not resolve
+    /// (`specs/02-extraction.md` § Unbound imports).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unbound_imports: u32,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde calls it by reference"
+)]
+const fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl FileEntry {
@@ -311,6 +323,8 @@ pub struct NewEntry {
     pub scip_hash: Option<String>,
     /// As [`FileEntry::syntax_error`].
     pub syntax_error: Option<u32>,
+    /// As [`FileEntry::unbound_imports`].
+    pub unbound_imports: u32,
 }
 
 impl NewEntry {
@@ -324,6 +338,7 @@ impl NewEntry {
             tiers,
             scip_hash,
             syntax_error,
+            unbound_imports,
         } = self;
         FileEntry {
             seg,
@@ -334,6 +349,7 @@ impl NewEntry {
             tiers,
             scip_hash,
             syntax_error,
+            unbound_imports,
         }
     }
 }
@@ -538,6 +554,7 @@ mod tests {
                 tiers: vec!["ts".to_string()],
                 scip_hash: Some("blake3:9c2e".to_string()),
                 syntax_error: None,
+                unbound_imports: 0,
             },
         );
         let dir = tempfile::tempdir().expect("tempdir");
@@ -562,6 +579,7 @@ mod tests {
             lang: "rust".to_string(),
             scip_hash: None,
             syntax_error: None,
+            unbound_imports: 0,
             tiers: Vec::new(),
         };
         assert!(entry.looks_unchanged(10, 20));
@@ -579,6 +597,7 @@ mod tests {
             lang: "rust".to_string(),
             scip_hash: None,
             syntax_error: None,
+            unbound_imports: 0,
             tiers: Vec::new(),
         };
         assert!(entry.is_clean(10, 20, 11));
@@ -601,6 +620,7 @@ mod tests {
             tiers: vec!["ts".to_string()],
             scip_hash: Some("blake3:aa".to_string()),
             syntax_error: None,
+            unbound_imports: 0,
         };
         assert!(!entry.scip_stale(5), "newer than SCIP but the same bytes");
         entry.hash = "blake3:bb".to_string();
@@ -680,6 +700,7 @@ mod tests {
                 tiers: vec!["ts".to_string()],
                 scip_hash: None,
                 syntax_error: None,
+                unbound_imports: 0,
             },
         );
         manifest.save(dir.path()).expect("saves");

@@ -194,7 +194,14 @@ pub fn emit(
                 resolved,
                 file,
                 atom(interner, kind)?,
-                atom(interner, &name)?,
+                atom(
+                    interner,
+                    written(
+                        src.unwrap_or_default(),
+                        lines.byte(def.line, def.col),
+                        &name,
+                    ),
+                )?,
             ],
         );
         // No span, no signature: SCIP's ranges are not our `def_span`, which is
@@ -287,6 +294,52 @@ pub fn emit(
         );
     }
     Ok(counts)
+}
+
+/// How many of `imported`, the positions tier A read an imported name at, the
+/// indexer recorded without saying what they name: neither a definition in
+/// this index nor a symbol of an external package.
+///
+/// An indexer writes one where the module did not resolve: dependencies not
+/// installed, or a workspace package seen only through its build output. Every
+/// use of that name in the file is missing from the exact tier
+/// (`specs/02-extraction.md` § Unbound imports).
+#[must_use]
+pub fn unbound(ingest: &Ingest, path: &str, imported: &[(u32, u32)]) -> u32 {
+    let Some(doc) = ingest.docs.get(path) else {
+        return 0;
+    };
+    let mut bound: BTreeMap<(u32, u32), bool> = BTreeMap::new();
+    for r in &doc.refs {
+        let names = ingest.known.contains(&r.symbol)
+            || ingest.collisions.contains(&r.symbol)
+            || ingest.externs.contains_key(&r.symbol);
+        *bound.entry((r.line, r.col)).or_default() |= names;
+    }
+    let count = imported
+        .iter()
+        .filter(|at| bound.get(at) == Some(&false))
+        .count();
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+/// The name a tier-B-only definition has in the source.
+///
+/// `scip-typescript` names an object literal's key by its text and a counter
+/// (`port0:`) and writes no `display_name`. Where the token at the definition
+/// is the name without its trailing digits, the token is the name (#161).
+fn written<'a>(src: &str, at: usize, name: &'a str) -> &'a str {
+    let rest = src.get(at..).unwrap_or_default();
+    let end = rest
+        .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+        .unwrap_or(rest.len());
+    let token = rest.get(..end).unwrap_or_default();
+    match name.strip_prefix(token) {
+        Some(counter) if !token.is_empty() && counter.chars().all(|c| c.is_ascii_digit()) => {
+            name.get(..token.len()).unwrap_or(name)
+        }
+        _ => name,
+    }
 }
 
 /// The semantic owner of a symbol: descriptor prefix, else `enclosing_symbol`,

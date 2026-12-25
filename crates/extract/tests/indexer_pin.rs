@@ -61,17 +61,20 @@ fn every_committed_index_was_written_by_the_pinned_indexer() {
     let mut found = BTreeMap::new();
     for entry in std::fs::read_dir(&root).expect("read tests/fixtures") {
         let dir = entry.expect("dir entry").path();
-        let index = dir.join("index.scip");
-        if !index.is_file() {
+        if !dir.is_dir() {
             continue;
         }
-        let name = dir
-            .file_name()
-            .expect("fixture name")
-            .to_string_lossy()
-            .into_owned();
-        let ingest = Ingest::read(&index, &dir, "").expect("a committed index.scip parses");
-        found.insert(name, ingest.tool);
+        for file in std::fs::read_dir(&dir).expect("read a fixture") {
+            let index = file.expect("dir entry").path();
+            if index.extension().is_none_or(|e| e != "scip") {
+                continue;
+            }
+            let named = index.strip_prefix(&root).expect("under the fixtures");
+            let named = named.to_string_lossy().replace('\\', "/");
+            let name = named.strip_suffix("/index.scip").unwrap_or(&named);
+            let ingest = Ingest::read(&index, &dir, "").expect("a committed index parses");
+            found.insert(name.to_string(), ingest.tool);
+        }
     }
 
     let bad = problems(&found, &parse_pins(&text));

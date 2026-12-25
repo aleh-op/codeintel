@@ -382,13 +382,16 @@ Per file, one parse, then:
    `export ... from` is already there as an `@import`.
 7. `@reference.<role>` captures → `name_ref(Name, F, Line, Col, From, Role)`
    rows, with `From` from the same span sweep and the capture suffix as `Role`.
-   The suffix is one of `NAME_ROLES` in `lang.rs` — `call`, `type`, `import`
+   The suffix is one of `NAME_ROLES` in `lang.rs` — `call`, `type`, `import`,
+   `key`, `value`
    ([01-facts.md](01-facts.md) § `name_ref`) — and any other is a defect in
    that `tags.scm`, reported, never emitted. Two occurrences are dropped, by
    position and for every language alike: one at a definition's own name
    token (`struct Store` declares `Store`, it does not use it — a broad
    `(type_identifier)` pattern catches both), and a second capture of a node
-   another pattern already took with the same text. **Tier A does not resolve
+   another pattern took with the same text, where the role listed first in
+   `NAME_ROLES` is kept: a callee is also an expression, and it is a `call`.
+   **Tier A does not resolve
    names to symbols.**
 8. `@impl` captures → `name_impl(F, TypeName, TraitName, Line)` rows, both names
    as the grammar's final identifier. Same rule as 7: the names are recorded,
@@ -797,7 +800,7 @@ From `scip.proto` (field names verbatim):
 | `Document.relative_path`, `.language` | `file(F, Lang)` — `Lang` lowercased from the `Language` enum |
 | `Occurrence` with `symbol_roles & Definition` | a definition site; `symbol` → `SymId` |
 | `SymbolInformation.kind` | `Kind`, via the mapping table below |
-| `SymbolInformation.display_name`, else the name of the symbol's final descriptor | `Name`. `scip-python` writes no `display_name` for a parameter, an attribute or a module; the descriptor grammar is mandatory and the name is written in it, so reading it is not a guess. A definition occurrence with no `SymbolInformation` at all is named the same way, from its own symbol string; it is never `""` (#47). The kind is read from the descriptor only for the **namespace** suffix, `/`, which the grammar gives exactly one meaning — see § A namespace descriptor is a `module`. No other suffix is read, and `.` is why: it is a field, a variable or a constant, and the suffix does not say which |
+| `SymbolInformation.display_name`, else the name of the symbol's final descriptor | `Name`. `scip-python` writes no `display_name` for a parameter, an attribute or a module; the descriptor grammar is mandatory and the name is written in it, so reading it is not a guess. A definition occurrence with no `SymbolInformation` at all is named the same way, from its own symbol string; it is never `""` (#47). `scip-typescript` numbers an object literal's key (`total0:`): where the source token at the definition is the name without its trailing digits, the token is the `Name` (#161). The kind is read from the descriptor only for the **namespace** suffix, `/`, which the grammar gives exactly one meaning — see § A namespace descriptor is a `module`. No other suffix is read, and `.` is why: it is a field, a variable or a constant, and the suffix does not say which |
 | symbol-string descriptor prefix, else `SymbolInformation.enclosing_symbol` | `parent(S, Owner)` — replaces tier A's row, see § Parent precedence |
 | `SymbolInformation.documentation[]` | `def_doc` (if tier A did not supply one), **minus every element that is wholly one fenced code block** — see § Hover blocks are not doc comments |
 | `SymbolInformation.signature_documentation.text` | `def_sig` (if tier A did not supply one) |
@@ -1082,6 +1085,37 @@ suffix character corrupts them.
 packages a project *is*. It states, exactly, which symbols the project defines.
 So `extern` is the complement — a symbol that names a package and that no
 document in this index defines — and needs no guess.
+
+**Except a sibling's build output (#160).** With one input per package, `ui`
+imports `@x/api` through its `types` entry, and `scip-typescript` names what it
+finds there: `npm @x/api 1.2.3 build/feature.d.ts/getFeature.`. No document
+defines that symbol, but another input defines symbols of that very package, by
+manager, name and version. It is this repository's own code seen through a
+build, and an `extern` row for it claimed the position (01-facts.md § Tier
+precedence) and answered nothing: installing and building a workspace removed
+rows that were there before. So when two inputs merge, a symbol one names in a
+package it does not define and the other does is no `extern`. `scip_ref` keeps
+the occurrence, and the name tier answers. Within one input nothing changes: a
+derived method rust-analyzer names in the crate itself stays an `extern`,
+because freeing that position lets `x.clone()` match any `clone` (#56).
+
+The two symbols are not joined into an `exact` row. The way across is the
+package's declaration map (`build/*.d.ts.map`), a generated file `.gitignore`
+hides and only some builds write. Pointing `types` at the source gives `exact`
+rows with nothing built.
+
+### Unbound imports
+
+Where a module does not resolve, `scip-typescript` still writes an occurrence for
+each imported name and for every use of it: a `local N` that nothing defines.
+The exact tier is then short by every use of that name in the file, and
+`scip coverage` still counts the document as matched. So `index` counts, per file,
+the imported names (tier A's `import` positions) at which the input has an
+occurrence that names neither a definition here nor an `extern`. The count is
+`unbound_imports` in the manifest ([04-storage.md](04-storage.md)). `index` and
+`status` print it per SCIP root, and an answer that reads the exact tier carries
+the total ([05-surface.md](05-surface.md) § `query`). An import at which the
+indexer wrote nothing, a `cfg`'d-out `use` for one, is not counted.
 
 ### Local symbols
 

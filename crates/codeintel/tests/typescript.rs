@@ -852,3 +852,158 @@ fn a_field_call_is_never_claimed_by_name() {
     assert!(rows.is_empty(), "{rows:?}");
     assert!(stderr.contains("status=no-scip"), "{stderr}");
 }
+
+/// `tests/fixtures/typescript-workspace` with `packages/ui` indexed as `ui`
+/// names it: `ui-cold.scip` with nothing installed, `ui-built.scip` with the
+/// sibling package linked and built.
+fn workspace(ui: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    copy(
+        &fixture().with_file_name("typescript-workspace"),
+        dir.path(),
+    );
+    backdate(dir.path(), SOURCE_MTIME);
+    for scip in ["api.scip", ui] {
+        set_mtime(&dir.path().join(scip), SOURCE_MTIME + 60);
+    }
+    let out = run(
+        dir.path(),
+        &[
+            "index",
+            ".",
+            "--scip",
+            "api.scip",
+            "--scip-root",
+            "packages/api",
+            "--scip",
+            ui,
+            "--scip-root",
+            "packages/ui",
+        ],
+    );
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{err}");
+    assert!(
+        err.contains("scip unbound: ") && err.contains("packages/ui (1)"),
+        "{ui}: {err}"
+    );
+    dir
+}
+
+/// #160: a use in one workspace package of a name another exports. Installed
+/// or not, the indexer cannot tie the two together, so every use is a `name`
+/// row, the value read included, and the answer says the exact tier is short.
+#[test]
+fn a_cross_package_use_has_a_row_whether_or_not_the_workspace_is_built() {
+    for ui in ["ui-cold.scip", "ui-built.scip"] {
+        let dir = workspace(ui);
+        let (rows, stderr) = query(
+            dir.path(),
+            r#"?- def(S, _, _, "getFeature"), ref(S, F, L, C, _, R, P)."#,
+        );
+        assert!(stderr.contains("status=ok"), "{ui}: {stderr}");
+        let uses: Vec<&str> = rows
+            .iter()
+            .filter_map(|r| r.split_once("hooks.ts\t").map(|(_, rest)| rest))
+            .collect();
+        assert_eq!(
+            uses,
+            [
+                "1\t9\timport\tname",
+                "4\t16\tcall\tname",
+                "5\t21\tvalue\tname"
+            ],
+            "{ui}"
+        );
+
+        let out = run(
+            dir.path(),
+            &[
+                "query",
+                r#"?- def(S, _, _, "getFeature"), calls_exact(C, S)."#,
+                "--format",
+                "json",
+            ],
+        );
+        let answer: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+        assert_eq!(answer["stats"]["scip_unbound"], 1, "{ui}: {answer}");
+        let hint = answer["hint"].as_str().expect("an empty answer has one");
+        assert!(
+            hint.contains("could not resolve 1 imported"),
+            "{ui}: {hint}"
+        );
+
+        let status = run(dir.path(), &["status"]);
+        let text = String::from_utf8_lossy(&status.stdout).into_owned();
+        assert!(text.contains("scip unbound: "), "{ui}: {text}");
+    }
+}
+
+/// A sibling package seen through its build output is not a dependency.
+#[test]
+fn a_workspace_package_is_not_an_extern() {
+    let dir = workspace("ui-built.scip");
+    let (rows, _) = query(dir.path(), r#"?- extern(S, M, "@x/api", V)."#);
+    assert!(rows.is_empty(), "{rows:?}");
+}
+
+/// A `value` resolves only through an import: `total` in `hooks.ts` is a local,
+/// and `total.ts` exports the one `total` in the tree.
+#[test]
+fn a_local_is_not_resolved_to_another_files_export() {
+    let dir = workspace("ui-cold.scip");
+    assert!(
+        run(dir.path(), &["index", ".", "--no-scip"])
+            .status
+            .success()
+    );
+    let (rows, stderr) = query(
+        dir.path(),
+        r#"?- def(S, _, _, "total"), ref(S, F, L, _, _, R, P)."#,
+    );
+    assert!(rows.is_empty(), "{rows:?}");
+    assert!(stderr.contains("no-scip"), "{stderr}");
+}
+
+/// #161: an object literal's key is a `key` row, a shorthand property is a
+/// read of what it names, and an empty `def` says where the name is.
+#[test]
+fn an_object_literal_key_is_found_by_name() {
+    let dir = workspace("ui-cold.scip");
+    assert!(
+        run(dir.path(), &["index", ".", "--no-scip"])
+            .status
+            .success()
+    );
+    let (keys, _) = query(dir.path(), r#"?- name_ref(N, F, L, C, _, "key")."#);
+    assert_eq!(
+        keys,
+        [
+            "size\tpackages/ui/src/hooks.ts\t10\t18",
+            "tone\tpackages/ui/src/hooks.ts\t10\t31",
+        ]
+    );
+    let (reads, _) = query(dir.path(), r#"?- name_ref("total", F, L, C, _, "value")."#);
+    assert_eq!(column(&reads, 2), ["11", "24", "9"]);
+
+    let (rows, stderr) = query(dir.path(), r#"?- def(S, F, K, "tone")."#);
+    assert!(rows.is_empty(), "{rows:?}");
+    assert!(
+        stderr.contains("nothing defines `tone`") && stderr.contains("1 key"),
+        "{stderr}"
+    );
+    // A name written nowhere is a plain no.
+    let (_, stderr) = query(dir.path(), r#"?- def(S, F, K, "nosuchname")."#);
+    assert!(!stderr.contains("nothing defines"), "{stderr}");
+}
+
+/// `scip-typescript` names a literal's key `total0:`. The source says `total`.
+#[test]
+fn a_literal_key_the_indexer_defines_has_the_name_in_the_source() {
+    let dir = workspace("ui-cold.scip");
+    let (rows, _) = query(
+        dir.path(),
+        r#"?- def(S, "packages/ui/src/hooks.ts", "field", N)."#,
+    );
+    assert_eq!(column(&rows, 1), ["size", "total"], "{rows:?}");
+}

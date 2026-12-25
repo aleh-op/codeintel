@@ -168,17 +168,27 @@ ref(S, F, L, C, From, Role, "exact") :-
 % `function Store` beside the `interface Store` (#153).
 % same file wins
 ref(S, F, L, C, From, R, "name") :-
-    name_ref(N, F, L, C, From, R), R != "type", !scip_claim(F, L, C), def(S, F, _, N).
+    name_ref(N, F, L, C, From, R), R != "type", R != "key", R != "value",
+    !scip_claim(F, L, C), def(S, F, _, N).
 ref(S, F, L, C, From, "type", "name") :-
     name_ref(N, F, L, C, From, "type"), !scip_claim(F, L, C), def(S, F, K, N), !callable(K).
 
 % else a unique exported definition repo-wide
 ref(S, F, L, C, From, R, "name") :-
-    name_ref(N, F, L, C, From, R), R != "type", !scip_claim(F, L, C), !local_def(F, N),
+    name_ref(N, F, L, C, From, R), R != "type", R != "key", R != "value",
+    !scip_claim(F, L, C), !local_def(F, N),
     def(S, _, _, N), exported(S), !ambiguous(N).
 ref(S, F, L, C, From, "type", "name") :-
     name_ref(N, F, L, C, From, "type"), !scip_claim(F, L, C), !local_def(F, N),
     def(S, _, K, N), !callable(K), exported(S), !ambiguous(N).
+
+% A `value` resolves only where the file imports that name: `return total` is
+% far more often a local than some other file's `total`, and a file that imports
+% it says which (#160). A `key` names a property of a type nobody wrote down
+% here, so by name it resolves to nothing (#161).
+ref(S, F, L, C, From, "value", "name") :-
+    name_ref(N, F, L, C, From, "value"), name_ref(N, F, _, _, _, "import"),
+    !scip_claim(F, L, C), def(S, _, _, N), exported(S), !ambiguous(N).
 
 %% local_def(F, Name)  the NAME has a definition in file F. Not a symbol.
 local_def(F, N) :- def(S, F, _, N).

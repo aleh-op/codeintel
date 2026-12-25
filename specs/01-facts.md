@@ -60,13 +60,13 @@ macro  typealias  unknown
 
 **`Role`** — how an occurrence uses the symbol:
 ```
-read  write  import  test  generated  forward  call  type  unknown
+read  write  import  test  generated  forward  call  type  key  value  unknown
 ```
 Two sources fill one column. `scip_ref` carries the SCIP protocol's bits —
-everything but `call` and `type`. `name_ref` carries the syntax position
-tier A captured it in — `call`, `type` or `import` (§ `name_ref`) — and `ref`
-passes either through. No indexer emits `call` or `type`; no tier A row is
-`read`.
+everything but `call`, `type`, `key` and `value`. `name_ref` carries the syntax
+position tier A captured it in — `call`, `type`, `import`, `key` or `value`
+(§ `name_ref`) — and `ref` passes either through. No indexer emits those four;
+no tier A row is `read`, which on Go means "a reference" and nothing more.
 There is no `def`. A definition occurrence becomes a `def`/`at` row rather than
 a `scip_ref` one, so a `def` role could never match — see § `scip_ref` (#44).
 
@@ -460,7 +460,7 @@ are load-bearing:
    reasonably want to tighten or loosen. In `stdlib.dl` it is four readable
    rules; in Rust it is a decision nobody can see.
 
-**What "a position the grammar calls a reference" is, today: three roles.**
+**What "a position the grammar calls a reference" is, today: five roles.**
 Every `name_ref` row comes from a `@reference.<role>` capture in
 `queries/*/tags.scm` (and `queries/typescript/jsx.scm`), and the suffix is the
 `Role` ([02-extraction.md](02-extraction.md) § Emission):
@@ -470,6 +470,8 @@ Every `name_ref` row comes from a `@reference.<role>` capture in
 | `call` | a function or method call, a `new`, a macro invocation, a capitalised JSX element | all four |
 | `type` | an identifier where the grammar says type: an annotation, a generic argument, an `impl`/`implements`/`extends` target, a struct literal | all four |
 | `import` | the name a `use` / `from m import` / `import { }` brings in | Rust, Python, TypeScript; a Go import names a package, which is `import/3`'s |
+| `value` | an identifier the grammar parses as an expression, `return total`, and the shorthand property `{ total }`. Not a callee, a parameter, a declared name or an assignment target | TypeScript |
+| `key` | an object literal's key, `{ total: 1 }` or `{ total() {} }`, written as an identifier | TypeScript |
 
 A definition's own name is never a row: it declares the name, it does not use
 it. A generic parameter's declaration (`<T>`) is a `type` row — the grammar
@@ -477,12 +479,26 @@ writes it as a type identifier — and resolves only where something named `T`
 is defined. Builtins (`bool`, `int`, `String`) are rows too; they resolve to
 nothing unless the repository defines the name.
 
-A property read (`obj.field`) and a plain identifier read still leave no row.
-So `name_ref` on a field's name is empty wherever the field is only read, and
-that empty is not "no one reads it" — the empty-result hint says so when the
-name is a `field` definition's (#145). With the column in place, capturing
-reads is one more capture and one more role; it is not done yet because
-nothing has measured what it adds to `name_ref` or costs `ref`.
+`value` and `key` are captured in TypeScript only, where two reports needed
+them: a value read of a name imported from a sibling package was missing from
+every tier (#160), and a `Record` keyed by a string union names its keys nowhere
+else (#161). Measured on deno at its pin, tier A only: `name_ref` 462,018 →
+585,001 rows, index 49 → 52 MB. In the other languages a plain read and a
+literal's key leave no row.
+
+**What `ref` makes of them.** By name, a `value` resolves only when the file
+also imports that name. Without that gate `return total` in one file would
+resolve to another file's exported `total`, and locals outnumber imports. A `key`
+never resolves by name: it names a property of a type the literal does not
+write down. Where the type is known SCIP has the row, and `ref` has it as
+`exact`. Both roles stay in `name_ref` for the question "where is this written".
+An empty `def` on a name nothing defines counts the `name_ref` rows that have
+it, by role, so an empty `def` is not read as "not in this code".
+
+A member read (`obj.field`) still leaves no row, in any language. So `name_ref`
+on a field's name is empty wherever the field is only read, and that empty is
+not "no one reads it" — the empty-result hint says so when the name is a
+`field` definition's (#145). `field` alone does not say whose.
 
 Before schema 4 the relation had no `Role` column and held call sites only.
 #145 deferred property reads behind the column: without it a captured `obj.f`
@@ -732,16 +748,22 @@ ref(S, F, L, C, From, Role, "exact") :-
 % The role is tier A's. A `type` position never names a callable.
 % same file wins
 ref(S, F, L, C, From, R, "name") :-
-    name_ref(N, F, L, C, From, R), R != "type", !scip_claim(F, L, C), def(S, F, _, N).
+    name_ref(N, F, L, C, From, R), R != "type", R != "key", R != "value",
+    !scip_claim(F, L, C), def(S, F, _, N).
 ref(S, F, L, C, From, "type", "name") :-
     name_ref(N, F, L, C, From, "type"), !scip_claim(F, L, C), def(S, F, K, N), !callable(K).
 % else a unique exported definition repo-wide
 ref(S, F, L, C, From, R, "name") :-
-    name_ref(N, F, L, C, From, R), R != "type", !scip_claim(F, L, C), !local_def(F, N),
+    name_ref(N, F, L, C, From, R), R != "type", R != "key", R != "value",
+    !scip_claim(F, L, C), !local_def(F, N),
     def(S, _, _, N), exported(S), !ambiguous(N).
 ref(S, F, L, C, From, "type", "name") :-
     name_ref(N, F, L, C, From, "type"), !scip_claim(F, L, C), !local_def(F, N),
     def(S, _, K, N), !callable(K), exported(S), !ambiguous(N).
+% a value read resolves only through an import (§ `name_ref`)
+ref(S, F, L, C, From, "value", "name") :-
+    name_ref(N, F, L, C, From, "value"), name_ref(N, F, _, _, _, "import"),
+    !scip_claim(F, L, C), def(S, _, _, N), exported(S), !ambiguous(N).
 
 local_def(F, N) :- def(S, F, _, N).
 % Grouped, not a self-join. The self-join form emits k*k candidate pairs for a

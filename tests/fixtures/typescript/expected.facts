@@ -282,6 +282,7 @@ import("ui/panel.tsx", "./row", "").
 name_export("kinds.ts", "outer").
 name_export("kinds.ts", "retries").
 name_export("kinds.ts", "sealed").
+name_ref("BANNER", "kinds.ts", 56, 11, "local kinds.ts Config#describe().", "value").
 name_ref("Config", "kinds.ts", 13, 33, "local kinds.ts describe().", "type").
 name_ref("Entry", "store/store.ts", 18, 36, "local store/store.ts Store#entries.", "type").
 name_ref("Entry", "store/store.ts", 25, 20, "local store/store.ts Store#get().", "type").
@@ -304,20 +305,51 @@ name_ref("T", "sig.ts", 16, 56, "local sig.ts clamp().", "type").
 name_ref("T", "sig.ts", 16, 65, "local sig.ts clamp().", "type").
 name_ref("T", "sig.ts", 16, 69, "local sig.ts clamp().", "type").
 name_ref("clear", "store/store.ts", 38, 17, "local store/store.ts Store#`#evict`().", "call").
+name_ref("config", "kinds.ts", 13, 52, "local kinds.ts describe().", "value").
 name_ref("describe", "kinds.ts", 13, 59, "local kinds.ts describe().", "call").
 name_ref("get", "store/store.ts", 26, 24, "local store/store.ts Store#get().", "call").
 name_ref("get", "store/store.ts", 34, 16, "local store/store.ts Store#handle().", "call").
 name_ref("get", "store/store.ts", 44, 15, "local store/store.ts warm().", "call").
+name_ref("high", "sig.ts", 17, 18, "local sig.ts clamp().", "value").
+name_ref("high", "sig.ts", 17, 33, "local sig.ts clamp().", "value").
 name_ref("inner", "kinds.ts", 91, 9, "local kinds.ts outer().", "call").
+name_ref("input", "kinds.ts", 79, 16, "local kinds.ts parse().", "value").
+name_ref("key", "kinds.ts", 52, 29, "local kinds.ts Config#handle().", "value").
+name_ref("key", "store/store.ts", 26, 28, "local store/store.ts Store#get().", "value").
+name_ref("key", "store/store.ts", 30, 21, "local store/store.ts Store#put().", "value").
+name_ref("key", "store/store.ts", 34, 20, "local store/store.ts Store#handle().", "value").
+name_ref("legacy", "kinds.ts", 102, 52, "local kinds.ts AFTER_WIDE.", "value").
+name_ref("limit", "kinds.ts", 48, 17, "local kinds.ts Config#constructor().", "value").
+name_ref("local", "kinds.ts", 89, 21, "local kinds.ts outer().inner().", "value").
+name_ref("net", "ui/panel.tsx", 13, 52, "local ui/panel.tsx Panel().", "value").
+name_ref("on", "sig.ts", 11, 7, "local sig.ts listen().", "value").
 name_ref("open", "app/app.ts", 1, 9, "app/app.ts", "import").
 name_ref("open", "app/app.ts", 5, 9, "local app/app.ts start().", "call").
 name_ref("open", "ui/panel.tsx", 13, 33, "local ui/panel.tsx Panel().", "call").
 name_ref("open", "ui/panel.tsx", 13, 56, "local ui/panel.tsx Panel().", "call").
 name_ref("open", "ui/panel.tsx", 6, 9, "ui/panel.tsx", "import").
+name_ref("options", "sig.ts", 12, 7, "local sig.ts listen().", "value").
+name_ref("outer", "kinds.ts", 108, 15, "kinds.ts", "value").
 name_ref("outer", "kinds.ts", 96, 23, "local kinds.ts Limits/hidden().", "call").
+name_ref("props", "ui/panel.tsx", 13, 18, "local ui/panel.tsx Panel().", "value").
+name_ref("props", "ui/panel.tsx", 13, 38, "local ui/panel.tsx Panel().", "value").
+name_ref("props", "ui/panel.tsx", 13, 61, "local ui/panel.tsx Panel().", "value").
+name_ref("props", "ui/row.tsx", 3, 16, "local ui/row.tsx Row().", "value").
+name_ref("props", "ui/row.tsx", 3, 27, "local ui/row.tsx Row().", "value").
+name_ref("retries", "kinds.ts", 83, 8, "local kinds.ts ids().", "value").
+name_ref("retries", "kinds.ts", 89, 11, "local kinds.ts outer().inner().", "value").
 name_ref("set", "store/store.ts", 30, 17, "local store/store.ts Store#put().", "call").
 name_ref("startsWith", "net/conn.ts", 7, 13, "local net/conn.ts open().", "call").
+name_ref("store", "store/store.ts", 44, 9, "local store/store.ts warm().", "value").
+name_ref("target", "kinds.ts", 16, 7, "local kinds.ts sealed().", "value").
 name_ref("toUpperCase", "store/store.ts", 12, 22, "local store/store.ts Entry#describe().", "call").
+name_ref("url", "db/conn.ts", 3, 9, "local db/conn.ts open().", "value").
+name_ref("url", "net/conn.ts", 7, 9, "local net/conn.ts open().", "value").
+name_ref("value", "kinds.ts", 64, 17, "local kinds.ts Config#size().", "value").
+name_ref("value", "sig.ts", 17, 25, "local sig.ts clamp().", "value").
+name_ref("value", "sig.ts", 17, 9, "local sig.ts clamp().", "value").
+name_ref("value", "store/store.ts", 30, 36, "local store/store.ts Store#put().", "value").
+name_ref("value", "store/store.ts", 8, 17, "local store/store.ts Entry#constructor().", "value").
 name_ref("warm", "store/store.test.ts", 1, 16, "store/store.test.ts", "import").
 name_ref("warm", "store/store.test.ts", 5, 9, "local store/store.test.ts testWarm().", "call").
 parent("local ambient.d.ts JSX/", "ambient.d.ts").

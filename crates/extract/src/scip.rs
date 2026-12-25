@@ -187,6 +187,8 @@ pub struct Ingest {
     /// 2 check against (`specs/02-extraction.md` § Parent precedence), computed
     /// once here and once more after a merge, never per file.
     pub known: BTreeSet<String>,
+    /// Every `(manager, package, version)` some document defines a symbol of.
+    pub packages: BTreeSet<(String, String, String)>,
     /// Documents skipped, with the reason. Never silent: an approximate column
     /// breaks every edit built on it, so a document we cannot place exactly is
     /// dropped and reported (`specs/02-extraction.md` § Position normalization).
@@ -298,6 +300,37 @@ impl Ingest {
             .retain(|symbol, _| !documents.contains_key(symbol.as_str()));
     }
 
+    /// Merge another input into this one. The caller runs [`Self::recount`]
+    /// once every input is in.
+    ///
+    /// A symbol `one` names in a package it does not define, and another input
+    /// does, is dropped from `externs` on both sides: that package is this
+    /// repository's, seen through its build output, and no external dependency
+    /// (`specs/02-extraction.md` § External symbols). Within one input nothing
+    /// is dropped: a name rust-analyzer has for a derived method of this crate
+    /// stays an `extern`, and keeps its position from a name guess (#56).
+    pub fn absorb(&mut self, one: Self) {
+        let sibling = |from: &Self, other: &Self| -> Vec<String> {
+            from.externs
+                .iter()
+                .filter(|(_, package)| {
+                    other.packages.contains(*package) && !from.packages.contains(*package)
+                })
+                .map(|(symbol, _)| symbol.clone())
+                .collect()
+        };
+        let mut dropped = sibling(self, &one);
+        dropped.extend(sibling(&one, self));
+        self.docs.extend(one.docs);
+        self.symbols.extend(one.symbols);
+        self.externs.extend(one.externs);
+        self.packages.extend(one.packages);
+        self.skipped.extend(one.skipped);
+        for symbol in dropped {
+            self.externs.remove(&symbol);
+        }
+    }
+
     fn document(
         &mut self,
         document: &Document,
@@ -391,6 +424,11 @@ impl Ingest {
         for occurrence in &doc.refs {
             package_of(&occurrence.symbol, candidates);
         }
+        let mut own = BTreeMap::new();
+        for def in &doc.defs {
+            package_of(&def.symbol, &mut own);
+        }
+        self.packages.extend(own.into_values());
         self.docs.insert(path, doc);
     }
 }
