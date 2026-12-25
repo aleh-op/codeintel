@@ -39,6 +39,10 @@ const NO_ROWS: &[&str] = &[
     // fixture exercises it (`stdlib.rs`,
     // `undocumented_export_follows_a_mod_declaration_to_its_file`).
     "documented_file",
+    // The bank defines no field, variable or constant, and its question set is
+    // scored, so it does not gain one here. `stdlib_engine.rs`
+    // (`calling_a_value_that_holds_a_function_is_a_call`) runs it both ways.
+    "holds_value",
 ];
 
 fn bank() -> String {

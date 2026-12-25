@@ -308,10 +308,13 @@ fn the_rule_list_matches_the_rules() {
     //                   (#115), re-landed once the bank loader declared every
     //                   base relation (#125).
     //
+    //   43 -> 44 (#159) `holds_value`: a call through a function-typed field
+    //                   needs three clauses over `Kind`, not one.
+    //
     // This is the DRIFT tripwire, not the budget: the rule-count cap was
     // dropped in favour of the byte ceiling asserted by
     // `the_schema_fits_its_size_budget_with_the_rule_list_complete`.
-    assert_eq!(advertised.len(), 43, "the rule count moved: {advertised:?}");
+    assert_eq!(advertised.len(), 44, "the rule count moved: {advertised:?}");
 }
 
 #[test]

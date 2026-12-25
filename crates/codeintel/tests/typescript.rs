@@ -774,3 +774,81 @@ fn an_empty_name_ref_on_a_field_says_property_reads_are_not_recorded() {
     let typo = hint_of("?- name_ref(\"usesTargt\", F, L, _, From, _).");
     assert!(!typo.contains("property reads"), "{typo}");
 }
+
+/// `tests/fixtures/typescript-di`, indexed with its committed SCIP output.
+fn di_tree() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    copy(&fixture().with_file_name("typescript-di"), dir.path());
+    backdate(dir.path(), SOURCE_MTIME);
+    set_mtime(&dir.path().join("index.scip"), SOURCE_MTIME + 60);
+    index(dir.path());
+    dir
+}
+
+/// #159: a call through a function-typed interface field is a call.
+#[test]
+fn calling_a_field_that_holds_a_function_is_a_call() {
+    let dir = di_tree();
+    let (rows, stderr) = query(
+        dir.path(),
+        r#"?- calls_at(From, S, "install.ts", L, P), def(S, _, K, N)."#,
+    );
+    assert!(stderr.contains("status=ok"), "{stderr}");
+    let seen: Vec<(&str, &str, &str, &str)> = rows
+        .iter()
+        .filter_map(|r| {
+            let c: Vec<&str> = r.split('\t').collect();
+            Some((*c.get(2)?, *c.get(3)?, *c.get(4)?, *c.get(5)?))
+        })
+        .collect();
+    // `pass`, lines 9-12, only reads `readIndex`, `limit` and `getMatrix`.
+    assert_eq!(
+        seen,
+        [
+            ("5", "exact", "method", "close"),
+            ("6", "exact", "constant", "getMatrix"),
+            ("4", "exact", "field", "readIndex"),
+        ]
+    );
+    let (impact, _) = query(
+        dir.path(),
+        r#"?- def(S, "adapter.ts", "field", "readIndex"), parent(S, T), def(T, _, "interface", _), impact_of(S, C)."#,
+    );
+    assert_eq!(impact.len(), 1, "{impact:?}");
+    assert!(impact[0].contains("install install.ts:3"), "{impact:?}");
+}
+
+/// #159: from the implementing field to the interface field its callers name.
+#[test]
+fn impl_of_joins_a_class_field_to_the_interface_field() {
+    let dir = di_tree();
+    let (rows, stderr) = query(dir.path(), "?- impl_of(M, TM).");
+    assert!(stderr.contains("status=ok"), "{stderr}");
+    assert_eq!(
+        rows,
+        [
+            "close adapter.ts:11\tclose adapter.ts:5",
+            "limit adapter.ts:9\tlimit adapter.ts:4",
+            "readIndex adapter.ts:10\treadIndex adapter.ts:3",
+        ]
+    );
+}
+
+/// By name alone the claim is not made: with no compiler, `x.len()` would call
+/// every field named `len`. The status says what is missing.
+#[test]
+fn a_field_call_is_never_claimed_by_name() {
+    let dir = di_tree();
+    std::fs::remove_file(dir.path().join("index.scip")).expect("rm");
+    assert!(
+        run(dir.path(), &["index", ".", "--no-scip"])
+            .status
+            .success()
+    );
+    let (rows, stderr) = query(
+        dir.path(),
+        r#"?- def(S, _, "field", "readIndex"), calls_at(From, S, F, L, P)."#,
+    );
+    assert!(rows.is_empty(), "{rows:?}");
+    assert!(stderr.contains("status=no-scip"), "{stderr}");
+}

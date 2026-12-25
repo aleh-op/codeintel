@@ -12,3 +12,4 @@ rust	rust-analyzer 1.98.1 (48a229ce 2026-09-01)
 go	scip-go 0.2.7
 python	scip-python 0.6.6
 typescript	scip-typescript 0.4.0
+typescript-di	scip-typescript 0.6.2

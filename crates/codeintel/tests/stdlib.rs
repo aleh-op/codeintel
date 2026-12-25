@@ -1123,6 +1123,19 @@ fn the_calls_closures_say_they_are_blind_to_trait_dispatch() {
 /// Every rule `schema` advertises is exercised by some test in this file, or is
 /// named above as uncovered. A rule nobody queries is a rule nobody has checked.
 #[test]
+fn holds_value_takes_a_field_and_a_constant_but_no_enum_variant() {
+    let values = rows("?- holds_value(S), def(S, _, K, N).");
+    let has = |kind: &str, name: &str| {
+        let end = format!("\t{kind}\t{name}");
+        values.iter().any(|r| r.ends_with(&end))
+    };
+    assert!(has("field", "entries"), "{values:?}");
+    assert!(has("constant", "LIMIT"), "{values:?}");
+    // `enum Mode { Fast, .. }`: a constant by Kind, and a call of one builds it.
+    assert!(!has("constant", "Fast"), "{values:?}");
+}
+
+#[test]
 fn every_advertised_rule_appears_in_this_file() {
     let source = include_str!("stdlib.rs");
     let mut unexercised = Vec::new();

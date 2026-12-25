@@ -637,3 +637,65 @@ fn a_hundred_conformance_rules_do_not_exhaust_max_strata() {
         .query("?- conf0(S).", &Limits::default())
         .expect("a query touching one of them still plans");
 }
+
+/// A field, a constant and an enum member, each written as a callee at line 10
+/// and the field also merely read at line 11 (#159).
+fn value_call_fixture() -> Engine {
+    let mut e = stdlib_engine();
+    install(
+        &mut e,
+        "def",
+        &[
+            &["run().", "a.ts", "function", "run"],
+            &["Exec#exec.", "a.ts", "field", "exec"],
+            &["getMatrix.", "a.ts", "constant", "getMatrix"],
+            &["Shape#Circle.", "a.ts", "constant", "Circle"],
+        ],
+    );
+    install(
+        &mut e,
+        "visibility",
+        &[
+            &["run().", "public"],
+            &["Exec#exec.", "inherited"],
+            &["getMatrix.", "public"],
+            &["Shape#Circle.", "inherited"],
+        ],
+    );
+    install(
+        &mut e,
+        "scip_ref",
+        &[
+            &["Exec#exec.", "a.ts", "10", "2", "run().", "unknown"],
+            &["getMatrix.", "a.ts", "10", "20", "run().", "unknown"],
+            &["Shape#Circle.", "a.ts", "10", "40", "run().", "unknown"],
+            &["Exec#exec.", "a.ts", "11", "2", "run().", "unknown"],
+        ],
+    );
+    install(
+        &mut e,
+        "name_ref",
+        &[
+            &["exec", "a.ts", "10", "2", "run().", "call"],
+            &["getMatrix", "a.ts", "10", "20", "run().", "call"],
+            &["Circle", "a.ts", "10", "40", "run().", "call"],
+        ],
+    );
+    e.load_rules(codeintel::STDLIB).expect("stdlib loads");
+    e
+}
+
+#[test]
+fn calling_a_value_that_holds_a_function_is_a_call() {
+    let (rows, _) = both_in(value_call_fixture, r#"?- calls_at(From, S, "a.ts", L, P)."#);
+    assert_eq!(
+        rows,
+        vec![
+            "\"run().\" \"Exec#exec.\" 10 \"exact\"",
+            "\"run().\" \"getMatrix.\" 10 \"exact\""
+        ],
+        "{rows:?}"
+    );
+    let (rows, _) = both_in(value_call_fixture, r#"?- impact_of("Exec#exec.", C)."#);
+    assert_eq!(rows, vec!["\"run().\""], "{rows:?}");
+}

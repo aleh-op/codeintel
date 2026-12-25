@@ -939,6 +939,12 @@ calls_at(From, S, F, L, Prov) :-
     ref(S, F, L, _, From, R, Prov), R != "import", R != "type",
     def(From, _, FromKind, _), FromKind != "module",
     def(S, _, K, _), callable(K).
+calls_at(From, S, F, L, "exact") :-
+    scip_ref(S, F, L, C, From, _), name_ref(_, F, L, C, _, "call"),
+    def(From, _, FromKind, _), FromKind != "module", holds_value(S).
+holds_value(S) :- def(S, _, "field", _).
+holds_value(S) :- def(S, _, "variable", _).
+holds_value(S) :- def(S, _, "constant", _), visibility(S, V), V != "inherited".
 calls(From, S) :- calls_at(From, S, _, _, _).
 calls_exact(From, S) :- calls_at(From, S, _, _, "exact").
 
@@ -946,6 +952,14 @@ calls_exact(From, S) :- calls_at(From, S, _, _, "exact").
 % reference, and for a module-scope reference that is the document's own module
 % symbol -- which is the file, spelled as a symbol. The file was already not a
 % caller; the module reached `calls` only because it is also a `def` (#75).
+
+% The second clause is a call of a value that holds a function: a TypeScript
+% interface field `exec: (cmd) => ...`, a `const run = pipe(...)`, a Go func
+% field (#159). `Kind` cannot say it holds one, and the extractor does not guess.
+% Two facts at one position do: SCIP resolved the token to `S`, and the grammar
+% wrote it as a callee. A plain read of the field has the first and not the
+% second. It is `exact` only: matched by name, `x.len()` would call every field
+% `len`. An enum member is not here, `Shape::Circle(1.0)` builds a value.
 
 % No `callers`/`callees`: both were `calls/2` with the variables renamed, and
 % a Datalog goal reads either direction by binding either argument.
@@ -1220,9 +1234,14 @@ definition reaches. `Stats::rules` names the derived predicates
 ```prolog
 impl_of(M, TM) :- def(M, _, "method", N), parent(M, Ty), implements(Ty, Tr, _),
                   def(TM, _, "method", N), parent(TM, Tr), M != TM.
+impl_of(M, TM) :- scip_impl(M, TM), def(M, _, "method", _), def(TM, _, _, _).
+impl_of(M, TM) :- scip_impl(M, TM), def(M, _, "field", _), def(TM, _, _, _).
 ```
 
-One clause, no new fact: tier A's type-level `implements(.., "name")` plus
+The last two clauses are member-level rows the indexer wrote itself
+(`scip-typescript`, `scip-go`), and the only way a class field reaches the
+interface field it fills (#159). The rest of this section is about the first
+clause. No new fact: tier A's type-level `implements(.., "name")` plus
 `parent`, matched by method name. Measured at 03b1ad8: 13 rows, none ambiguous,
 all five `Symbols::intern` impls among them. Its limits are stated, not fixed:
 **grade** — the method hop is a name join, so the rule carries no `_exact` and
